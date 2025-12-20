@@ -6,5 +6,8 @@ runner = "probe-rs run --chip RP235x"
 [build]
 target = "thumbv8m.main-none-eabihf"
 
+[unstable]
+build-std = ["core"]
+
 [env]
 DEFMT_LOG = "debug"

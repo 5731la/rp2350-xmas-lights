@@ -18,6 +18,7 @@ use static_cell::StaticCell;
 use embassy_rp::clocks::RoscRng;
 use cyw43::JoinOptions;
 use {defmt_rtt as _, panic_probe as _};
+// use embedded_io_async::Write;
 
 // [dumb boilerplate]
 
@@ -61,7 +62,7 @@ async fn main(spawner: Spawner) {
     // let clm: &[u8; 0] = include_bytes!("../../../../cyw43-firmware/43439A0_clm.bin");
 
     // yarrrrng
-    let mut rng = RoscRng;
+    let mut rng: RoscRng = RoscRng;
 
     // To make flashing faster for development, you may want to flash the firmwares independently
     // at hardcoded addresses, instead of baking them into the program with `include_bytes!`:
@@ -91,7 +92,7 @@ async fn main(spawner: Spawner) {
     static STATE: StaticCell<cyw43::State> = StaticCell::new();
     let state = STATE.init(cyw43::State::new());
     let (net_device, mut control, runner) = cyw43::new(state, pwr, spi, fw).await;
-    spawner.spawn(cyw43_task(runner));
+    let _ = spawner.spawn(cyw43_task(runner));
 
     // some firmware blob interaction, load to wifi chip
     control.init(clm).await;
@@ -102,10 +103,10 @@ async fn main(spawner: Spawner) {
 
     // wifi init
     // https://github.com/embassy-rs/embassy/blob/989efb9852c193d80e57d224a45f8080e5042267/examples/rp/src/bin/wifi_tcp_server.rs#L84
-    let config = Config::dhcpv4(Default::default());
+    let config: Config = Config::dhcpv4(Default::default());
 
     // Generate random seed
-    let seed = rng.next_u64();
+    let seed: u64 = rng.next_u64();
 
     // Init network stack
     static RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
@@ -133,15 +134,19 @@ async fn main(spawner: Spawner) {
     info!("IP addr = {}", unwrap!(stack.config_v4()));
 
 
-    let mut rx_buffer = [0; 4096];
-    let mut tx_buffer = [0; 4096];
+    let mut rx_buffer: [u8; 4096] = [0; 4096];
+    let mut tx_buffer: [u8; 4096] = [0; 4096];
+    
+    // Create an LED pin for the onboard LED (GPIO 0 of the cyw43 chip)
+    let mut led = Output::new(peripherals.PIN_0, Level::Low);
+    
     loop {
-        let mut socket = embassy_net::tcp::TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
+        let mut socket: embassy_net::tcp::TcpSocket<'_> = embassy_net::tcp::TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
         socket.set_timeout(Some(Duration::from_secs(10)));
 
         led.set_low();
         info!("Connecting...");
-        let host_addr = embassy_net::Ipv4Address::from_str("192.168.1.110").unwrap();
+        let host_addr: core::net::Ipv4Addr = embassy_net::Ipv4Address::new(192, 168, 100, 172);
         if let Err(e) = socket.connect((host_addr, 1234)).await {
             warn!("connect error: {:?}", e);
             continue;
@@ -151,7 +156,7 @@ async fn main(spawner: Spawner) {
 
         let msg = b"Hello world!\n";
         loop {
-            if let Err(e) = socket.write_all(msg).await {
+            if let Err(e) = socket.write(msg).await {
                 warn!("write error: {:?}", e);
                 break;
             }
